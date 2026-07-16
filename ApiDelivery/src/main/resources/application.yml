@@ -1,0 +1,78 @@
+spring:
+  application:
+    name: delivery-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/delivery}
+    username: ${DB_USER:delivery}
+    password: ${DB_PASSWORD:delivery123}
+  jpa:
+    hibernate:
+      ddl-auto: validate   # Flyway e a unica fonte de verdade do schema
+    open-in-view: false
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 5MB      # imagem do produto
+      max-request-size: 6MB
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.starttls.required: ${MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:}
+            client-secret: ${GOOGLE_CLIENT_SECRET:}
+            scope: openid,profile,email
+
+app:
+  mail:
+    # Remetente dos e-mails transacionais (padrao: a conta SMTP)
+    from: ${MAIL_FROM:${MAIL_USERNAME:}}
+  verification:
+    # Codigo de confirmacao enviado no cadastro por e-mail/senha
+    code-ttl-minutes: 10
+    max-attempts: 5          # tentativas erradas antes de invalidar o codigo
+    resend-cooldown-seconds: 60
+    max-resends: 5           # reenvios por cadastro pendente
+  jwt:
+    # Default apenas para desenvolvimento local; em producao defina JWT_SECRET
+    secret: ${JWT_SECRET:K6MYBp9uqPuqFxqhgqPNU0yg9InO6XrcIloAWll9IvSC0Idih2ovOpJmnZmGjeJeFM6/SlVFa0gkGClT4zrHmQ==}
+    access-token-minutes: 15
+    refresh-token-days: 7
+  # URL do frontend para redirecionar apos o login com Google
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:${FRONTEND_URL:http://localhost:5173}}
+  cookies:
+    secure: ${COOKIE_SECURE:false}   # true em producao (HTTPS)
+  # Taxa de entrega, pedido minimo e aberto/fechado ficam em store_settings
+  # (banco), editaveis pelo admin em PATCH /api/v1/admin/store/status.
+  order-simulator:
+    # Demo: avanca o status dos pedidos automaticamente ate DELIVERED
+    enabled: true
+    # Tempo em cada etapa simulada (PREPARING -> OVEN -> READY e
+    # OUT_FOR_DELIVERY -> DELIVERED), imitando uma entrega real
+    step-minutes: ${ORDER_SIMULATOR_STEP_MINUTES:15}
+
+server:
+  compression:
+    enabled: true
+  forward-headers-strategy: framework
+
+springdoc:
+  swagger-ui:
+    path: /api/docs
+  api-docs:
+    path: /api/v1/openapi
