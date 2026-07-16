@@ -35,6 +35,11 @@ spring:
             client-id: ${GOOGLE_CLIENT_ID:}
             client-secret: ${GOOGLE_CLIENT_SECRET:}
             scope: openid,profile,email
+            # Atras de proxy que sobrescreve X-Forwarded-Host (ex.: Railway),
+            # defina OAUTH2_REDIRECT_URI com a URL publica do frontend
+            # (https://site/login/oauth2/code/google) para o callback do
+            # Google voltar pelo dominio do site e os cookies funcionarem.
+            redirect-uri: "${OAUTH2_REDIRECT_URI:{baseUrl}/login/oauth2/code/{registrationId}}"
 
 app:
   mail:
