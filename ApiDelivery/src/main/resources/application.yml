@@ -67,6 +67,7 @@ app:
     step-minutes: ${ORDER_SIMULATOR_STEP_MINUTES:15}
 
 server:
+  port: ${PORT:8080}   # Railway/Heroku injetam PORT; local continua 8080
   compression:
     enabled: true
   forward-headers-strategy: framework
