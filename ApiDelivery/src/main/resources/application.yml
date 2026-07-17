@@ -45,6 +45,12 @@ app:
   mail:
     # Remetente dos e-mails transacionais (padrao: a conta SMTP)
     from: ${MAIL_FROM:${MAIL_USERNAME:}}
+    # Com a chave definida o envio sai pela API HTTPS da Brevo em vez de
+    # SMTP. Obrigatorio no Railway: os planos Free/Trial/Hobby bloqueiam
+    # as portas SMTP de saida (25/465/587), so o plano Pro libera.
+    # O remetente (MAIL_FROM/MAIL_USERNAME) precisa estar validado como
+    # sender na conta Brevo.
+    brevo-api-key: ${BREVO_API_KEY:}
   verification:
     # Codigo de confirmacao enviado no cadastro por e-mail/senha
     code-ttl-minutes: 10

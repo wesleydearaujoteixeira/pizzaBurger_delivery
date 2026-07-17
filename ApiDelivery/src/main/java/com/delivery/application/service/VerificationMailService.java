@@ -6,15 +6,28 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.util.HtmlUtils;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Envia o e-mail transacional com o codigo de confirmacao do cadastro.
  * O nome do usuario e escapado antes de entrar no HTML (evita injecao
  * de markup no corpo do e-mail) e o codigo nunca e logado.
+ *
+ * Com BREVO_API_KEY definida o envio sai pela API HTTPS da Brevo em vez
+ * de SMTP: o Railway (e outros PaaS) bloqueia portas SMTP de saida fora
+ * do plano Pro, entao em producao so o caminho HTTPS funciona. Sem a
+ * chave, cai no SMTP tradicional (dev local com Gmail).
  */
 @Slf4j
 @Service
@@ -22,8 +35,12 @@ import org.springframework.web.util.HtmlUtils;
 public class VerificationMailService {
 
     private static final String SENDER_NAME = "Pizza & Burger Delivery";
+    private static final String BREVO_SEND_URL = "https://api.brevo.com/v3/smtp/email";
 
     private final JavaMailSender mailSender;
+    // Mesmos timeouts do SMTP (connect 5s / leitura 10s) para a requisicao
+    // nao segurar a thread do cadastro alem do necessario
+    private final RestClient brevoClient = buildBrevoClient();
 
     @Value("${app.mail.from}")
     private String from;
@@ -31,30 +48,71 @@ public class VerificationMailService {
     @Value("${spring.mail.username}")
     private String smtpUsername;
 
+    @Value("${app.mail.brevo-api-key}")
+    private String brevoApiKey;
+
     public void sendVerificationCode(String to, String name, String code, long ttlMinutes) {
         String sender = !from.isBlank() ? from : smtpUsername;
         if (sender.isBlank()) {
-            log.error("SMTP nao configurado: defina MAIL_USERNAME/MAIL_PASSWORD (e opcionalmente MAIL_FROM)");
+            log.error("Envio de e-mail nao configurado: defina MAIL_USERNAME/MAIL_PASSWORD "
+                    + "(SMTP) ou BREVO_API_KEY + MAIL_FROM (API HTTPS)");
             throw new BusinessException(
                     "Envio de e-mail indisponivel no momento. Tente novamente mais tarde.",
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
+        String safeName = HtmlUtils.htmlEscape(firstName(name));
+        String subject = "Seu código de confirmação — Pizza & Burger";
+        String text = plainText(safeName, code, ttlMinutes);
+        String html = htmlBody(safeName, code, ttlMinutes);
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            // multipart=true: alternativa em texto puro melhora a entregabilidade
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(sender, SENDER_NAME);
-            helper.setTo(to);
-            helper.setSubject("Seu código de confirmação — Pizza & Burger");
-            String safeName = HtmlUtils.htmlEscape(firstName(name));
-            helper.setText(plainText(safeName, code, ttlMinutes), htmlBody(safeName, code, ttlMinutes));
-            mailSender.send(message);
+            if (!brevoApiKey.isBlank()) {
+                sendViaBrevo(sender, to, name.trim(), subject, text, html);
+            } else {
+                sendViaSmtp(sender, to, subject, text, html);
+            }
         } catch (Exception e) {
             log.error("Falha ao enviar e-mail de verificacao para {}", to, e);
             throw new BusinessException(
                     "Nao foi possivel enviar o e-mail de confirmacao. Verifique o endereco e tente novamente.",
                     HttpStatus.SERVICE_UNAVAILABLE);
         }
+    }
+
+    private void sendViaSmtp(String sender, String to, String subject, String text, String html)
+            throws Exception {
+        MimeMessage message = mailSender.createMimeMessage();
+        // multipart=true: alternativa em texto puro melhora a entregabilidade
+        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+        helper.setFrom(sender, SENDER_NAME);
+        helper.setTo(to);
+        helper.setSubject(subject);
+        helper.setText(text, html);
+        mailSender.send(message);
+    }
+
+    /** O remetente precisa estar validado como sender na conta Brevo. */
+    private void sendViaBrevo(String sender, String to, String toName,
+                              String subject, String text, String html) {
+        Map<String, Object> payload = Map.of(
+                "sender", Map.of("name", SENDER_NAME, "email", sender),
+                "to", List.of(Map.of("email", to, "name", toName)),
+                "subject", subject,
+                "textContent", text,
+                "htmlContent", html);
+        brevoClient.post()
+                .uri(BREVO_SEND_URL)
+                .header("api-key", brevoApiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    private static RestClient buildBrevoClient() {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+        factory.setReadTimeout(Duration.ofSeconds(10));
+        return RestClient.builder().requestFactory(factory).build();
     }
 
     private String firstName(String name) {

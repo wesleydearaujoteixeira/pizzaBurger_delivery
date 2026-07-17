@@ -40,6 +40,9 @@ services:
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_AUTH: ${MAIL_AUTH:-true}
       MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      # Se definida, envia pela API HTTPS da Brevo (necessario em PaaS
+      # que bloqueiam SMTP de saida, como o Railway fora do plano Pro)
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
       # Minutos em cada etapa simulada do pedido (cozinha/entrega)
       ORDER_SIMULATOR_STEP_MINUTES: ${ORDER_SIMULATOR_STEP_MINUTES:-15}
     # Porta publicada no host: a redirect URI registrada no Google
