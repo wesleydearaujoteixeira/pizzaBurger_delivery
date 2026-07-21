@@ -9,5 +9,9 @@ public record OrderItemResponse(
         String imageUrl,
         BigDecimal unitPrice,
         int quantity,
-        BigDecimal totalPrice
+        BigDecimal totalPrice,
+        /** Segundo sabor quando meio a meio (nulo para pizza inteira). */
+        String halfFlavorName,
+        /** Borda recheada: NONE, REQUEIJAO, CATUPIRY, CREAM_CHEESE, CHEDDAR, CHOCOLATE, AVELA. */
+        String border
 ) {}

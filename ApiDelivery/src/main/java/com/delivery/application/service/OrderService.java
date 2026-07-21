@@ -10,6 +10,8 @@ import com.delivery.domain.entity.Product;
 import com.delivery.domain.entity.StoreSettings;
 import com.delivery.domain.entity.User;
 import com.delivery.domain.enums.OrderStatus;
+import com.delivery.domain.enums.PizzaBorder;
+import com.delivery.domain.enums.ProductType;
 import com.delivery.domain.repository.OrderRepository;
 import com.delivery.domain.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -64,14 +66,28 @@ public class OrderService {
                     .filter(Product::isActive)
                     .orElseThrow(() -> new BusinessException(
                             "Produto indisponivel no cardapio", HttpStatus.UNPROCESSABLE_ENTITY));
+
+            PizzaBorder border = (item.border() == null) ? PizzaBorder.NONE : item.border();
+            Product halfFlavor = resolveHalfFlavor(product, item, border);
+
+            // Meio a meio segue a regra classica de pizzaria: vale o preco do sabor mais caro.
+            // A borda recheada e um acrescimo fixo por pizza.
+            BigDecimal unitPrice = product.getBasePrice();
+            if (halfFlavor != null) {
+                unitPrice = unitPrice.max(halfFlavor.getBasePrice());
+            }
+            unitPrice = unitPrice.add(border.getPrice());
+
             order.addItem(OrderItem.builder()
                     .product(product)
                     .productName(product.getName())
-                    .unitPrice(product.getBasePrice())
+                    .halfFlavorProduct(halfFlavor)
+                    .halfFlavorName(halfFlavor != null ? halfFlavor.getName() : null)
+                    .border(border)
+                    .unitPrice(unitPrice)
                     .quantity(item.quantity())
                     .build());
-            subtotal = subtotal.add(product.getBasePrice()
-                    .multiply(BigDecimal.valueOf(item.quantity())));
+            subtotal = subtotal.add(unitPrice.multiply(BigDecimal.valueOf(item.quantity())));
         }
 
         if (subtotal.compareTo(store.getMinOrder()) < 0) {
@@ -167,8 +183,43 @@ public class OrderService {
                                 item.getProduct().getImageUrl(),
                                 item.getUnitPrice(),
                                 item.getQuantity(),
-                                item.totalPrice()))
+                                item.totalPrice(),
+                                item.getHalfFlavorName(),
+                                item.getBorder().name()))
                         .toList());
+    }
+
+    /**
+     * Valida a personalizacao de pizza: borda e meio a meio so valem para
+     * produtos do tipo PIZZA, e o segundo sabor deve ser uma pizza ativa
+     * diferente da primeira.
+     */
+    private Product resolveHalfFlavor(Product product, OrderItemRequest item, PizzaBorder border) {
+        boolean isPizza = product.getType() == ProductType.PIZZA;
+
+        if (border != PizzaBorder.NONE && !isPizza) {
+            throw new BusinessException(
+                    "Borda recheada so esta disponivel para pizzas",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        if (item.halfFlavorUuid() == null) {
+            return null;
+        }
+        if (!isPizza) {
+            throw new BusinessException(
+                    "Meio a meio so esta disponivel para pizzas",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        if (item.halfFlavorUuid().equals(item.productUuid())) {
+            throw new BusinessException(
+                    "Escolha dois sabores diferentes para a pizza meio a meio",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        return productRepository.findByUuidAndDeletedAtIsNull(item.halfFlavorUuid())
+                .filter(Product::isActive)
+                .filter(p -> p.getType() == ProductType.PIZZA)
+                .orElseThrow(() -> new BusinessException(
+                        "Sabor indisponivel no cardapio", HttpStatus.UNPROCESSABLE_ENTITY));
     }
 
     private static String trimOrNull(String value) {
